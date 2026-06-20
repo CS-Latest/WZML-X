@@ -133,6 +133,11 @@ add_aria2_callbacks()
 create_help_buttons()
 add_handlers()
 
+# NOTE: add_handlers() is intentionally called only once here. The second
+# import and call that previously appeared below (before restart_sessions_confirm)
+# has been removed — it caused every startup to register every handler twice,
+# accumulating duplicates on each session reload.
+
 from .modules import restart_notification
 
 if _clean_task is not None:
@@ -155,13 +160,19 @@ register_plugin_commands()
 from pyrogram.filters import regex
 from pyrogram.handlers import CallbackQueryHandler
 
-from .core.handlers import add_handlers
 from .helper.ext_utils.bot_utils import new_task
 from .helper.telegram_helper.filters import CustomFilters
 from .helper.telegram_helper.message_utils import (
     delete_message,
     edit_message,
     send_message,
+)
+
+# Handler object kept at module level so it can be removed before re-adding
+# after a session reload, preventing duplicate registrations.
+_session_restart_handler = CallbackQueryHandler(
+    None,  # placeholder; real coroutine assigned below after definition
+    filters=regex("^sessionrestart") & CustomFilters.sudo,
 )
 
 
@@ -174,24 +185,24 @@ async def restart_sessions_confirm(_, query):
         restart_message = await send_message(reply_to, "Restarting Session(s)...")
         await delete_message(message)
         await TgClient.reload()
+        # add_handlers() already removes old handlers before re-registering,
+        # so calling it once here is sufficient — no manual re-add needed.
         add_handlers()
-        TgClient.bot.add_handler(
-            CallbackQueryHandler(
-                restart_sessions_confirm,
-                filters=regex("^sessionrestart") & CustomFilters.sudo,
-            )
-        )
+        # Re-register this specific handler (not tracked by add_handlers).
+        try:
+            TgClient.bot.remove_handler(_session_restart_handler)
+        except Exception:
+            pass
+        TgClient.bot.add_handler(_session_restart_handler)
         await edit_message(restart_message, "Session(s) Restarted Successfully!")
     else:
         await delete_message(message)
 
 
-TgClient.bot.add_handler(
-    CallbackQueryHandler(
-        restart_sessions_confirm,
-        filters=regex("^sessionrestart") & CustomFilters.sudo,
-    )
-)
+# Wire the real coroutine into the handler object now that it is defined.
+_session_restart_handler.callback = restart_sessions_confirm
+
+TgClient.bot.add_handler(_session_restart_handler)
 
 from .helper.ext_utils.bot_utils import derive_service_password
 

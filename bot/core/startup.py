@@ -195,45 +195,52 @@ async def load_settings():
             LOGGER.info("Loaded.. Sabnzbd Data from MongoDB")
 
         if user_exists:
-            rows = database.db.users[PART].find({})
-            async for row in rows:
-                uid = row["_id"]
-                del row["_id"]
-                paths = {
-                    "THUMBNAIL": f"thumbnails/{uid}.jpg",
-                    "RCLONE_CONFIG": f"rclone/{uid}.conf",
-                    "TOKEN_PICKLE": f"tokens/{uid}.pickle",
-                    "USER_COOKIE_FILE": f"cookies/{uid}/cookies.txt",
-                }
+            async def save_file(file_path, content):
+                dir_path = ospath.dirname(file_path)
+                if not await aiopath.exists(dir_path):
+                    await makedirs(dir_path)
+                if file_path.startswith("cookies/") and file_path.endswith(".txt"):
+                    async with aiopen(file_path, "wb") as f:
+                        if isinstance(content, str):
+                            content = content.encode("utf-8")
+                        await f.write(content)
+                else:
+                    async with aiopen(file_path, "wb+") as f:
+                        if isinstance(content, str):
+                            content = content.encode("utf-8")
+                        await f.write(content)
 
-                async def save_file(file_path, content):
-                    dir_path = ospath.dirname(file_path)
-                    if not await aiopath.exists(dir_path):
-                        await makedirs(dir_path)
-                    if file_path.startswith("cookies/") and file_path.endswith(".txt"):
-                        async with aiopen(file_path, "wb") as f:
-                            if isinstance(content, str):
-                                content = content.encode("utf-8")
-                            await f.write(content)
-                    else:
-                        async with aiopen(file_path, "wb+") as f:
-                            if isinstance(content, str):
-                                content = content.encode("utf-8")
-                            await f.write(content)
-
-                for key, path in paths.items():
-                    if row.get(key):
-                        await save_file(path, row[key])
-                        row[key] = path
-                user_data[uid] = row
+            # Explicitly close the cursor after iteration to release server-side
+            # resources and avoid cursor leak warnings from the async driver.
+            user_cursor = database.db.users[PART].find({})
+            try:
+                async for row in user_cursor:
+                    uid = row["_id"]
+                    del row["_id"]
+                    paths = {
+                        "THUMBNAIL": f"thumbnails/{uid}.jpg",
+                        "RCLONE_CONFIG": f"rclone/{uid}.conf",
+                        "TOKEN_PICKLE": f"tokens/{uid}.pickle",
+                        "USER_COOKIE_FILE": f"cookies/{uid}/cookies.txt",
+                    }
+                    for key, path in paths.items():
+                        if row.get(key):
+                            await save_file(path, row[key])
+                            row[key] = path
+                    user_data[uid] = row
+            finally:
+                await user_cursor.close()
             LOGGER.info("Users Data has been imported from MongoDB")
 
         if rss_exists:
-            rows = database.db.rss[PART].find({})
-            async for row in rows:
-                user_id = row["_id"]
-                del row["_id"]
-                rss_dict[user_id] = row
+            rss_cursor = database.db.rss[PART].find({})
+            try:
+                async for row in rss_cursor:
+                    user_id = row["_id"]
+                    del row["_id"]
+                    rss_dict[user_id] = row
+            finally:
+                await rss_cursor.close()
             LOGGER.info("RSS data has been imported from MongoDB")
 
 
@@ -272,6 +279,11 @@ async def update_variables():
     ):
         Config.LEECH_SPLIT_SIZE = TgClient.MAX_SPLIT_SIZE
 
+    # Clear collections before repopulating so that repeated calls (e.g. on
+    # session reload) do not accumulate stale or duplicate entries.
+    auth_chats.clear()
+    sudo_users.clear()
+
     if Config.AUTHORIZED_CHATS:
         aid = Config.AUTHORIZED_CHATS.split()
         for id_ in aid:
@@ -287,6 +299,19 @@ async def update_variables():
         aid = Config.SUDO_USERS.split()
         for id_ in aid:
             sudo_users.append(int(id_.strip()))
+
+    # Reset mutable collections that are rebuilt from config on every call so
+    # repeated invocations (e.g. after a session reload) don't accumulate stale
+    # entries.  The default sentinel values for excluded_extensions are
+    # preserved so the list is never left completely empty.
+    excluded_extensions.clear()
+    excluded_extensions.extend(["aria2", "!qB"])
+    drives_names.clear()
+    drives_ids.clear()
+    index_urls.clear()
+    list_drives_dict.clear()
+    shortener_dict.clear()
+    categories_dict.clear()
 
     if Config.EXCLUDED_EXTENSIONS:
         fx = Config.EXCLUDED_EXTENSIONS.split()

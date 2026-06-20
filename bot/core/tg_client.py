@@ -42,7 +42,8 @@ class TgClient:
         kwargs["parse_mode"] = enums.ParseMode.HTML
         kwargs["in_memory"] = True
         for param, value in {
-            "max_concurrent_transmissions": 100,
+            # Cap concurrent transmissions to avoid unbounded connection growth.
+            "max_concurrent_transmissions": 10,
             "skip_updates": False,
         }.items():
             if param in signature(Client.__init__).parameters:
@@ -263,23 +264,43 @@ class TgClient:
                 cls.user = None
 
     @classmethod
+    async def _safe_stop(cls, client):
+        """Stop a single Pyrogram client, flushing its connection pool first."""
+        try:
+            # Disconnect the underlying session so TCPTransport objects are
+            # closed cleanly before the client is garbage-collected.
+            if hasattr(client, "session") and client.session is not None:
+                try:
+                    await client.session.stop()
+                except Exception:
+                    pass
+            await client.stop()
+        except Exception as e:
+            LOGGER.warning(f"Error stopping client {getattr(client, 'name', '?')}: {e}")
+
+    @classmethod
     async def stop(cls):
         async with cls._lock:
-            clients = []
+            targets = []
             if cls.bot:
-                clients.append(cls.bot.stop())
+                targets.append(cls.bot)
                 cls.bot = None
             if cls.user:
-                clients.append(cls.user.stop())
+                targets.append(cls.user)
                 cls.user = None
             if cls.helper_bots:
-                clients.extend(h_bot.stop() for h_bot in cls.helper_bots.values())
+                targets.extend(cls.helper_bots.values())
                 cls.helper_bots = {}
+                cls.helper_loads = {}
             if cls.helper_users:
-                clients.extend(h_user.stop() for h_user in cls.helper_users.values())
+                targets.extend(cls.helper_users.values())
                 cls.helper_users = {}
-            if clients:
-                await gather(*clients, return_exceptions=True)
+                cls.helper_user_loads = {}
+            if targets:
+                await gather(
+                    *(cls._safe_stop(c) for c in targets),
+                    return_exceptions=True,
+                )
             LOGGER.info("All Client(s) stopped")
 
     @classmethod
