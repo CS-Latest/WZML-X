@@ -11,51 +11,78 @@ from ..helper.telegram_helper.filters import CustomFilters
 from ..modules import *
 from .tg_client import TgClient
 
+# Registry of (handler, group) tuples registered by add_handlers() so they can
+# be cleanly removed before re-registration on session reload.
+_registered_handlers: list[tuple] = []
+
+
+def _clear_handlers():
+    """Remove every handler that was previously registered by add_handlers()."""
+    if not _registered_handlers:
+        return
+    bot = TgClient.bot
+    if bot is None:
+        _registered_handlers.clear()
+        return
+    for handler, group in _registered_handlers:
+        try:
+            bot.remove_handler(handler, group)
+        except Exception:
+            pass
+    _registered_handlers.clear()
+
+
+def _add(handler, group: int = 0):
+    """Register a handler and record it for later removal."""
+    TgClient.bot.add_handler(handler, group)
+    _registered_handlers.append((handler, group))
+
 
 def add_handlers():
-    TgClient.bot.add_handler(
+    _clear_handlers()
+    _add(
         MessageHandler(
             authorize,
             filters=command(BotCommands.AuthorizeCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             unauthorize,
             filters=command(BotCommands.UnAuthorizeCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             add_sudo,
             filters=command(BotCommands.AddSudoCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             remove_sudo,
             filters=command(BotCommands.RmSudoCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             add_blacklist,
             filters=command(BotCommands.BlackListCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             remove_blacklist,
             filters=command(BotCommands.RmBlackListCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             black_listed,
             filters=regex(r"^/")
@@ -63,379 +90,356 @@ def add_handlers():
             & CustomFilters.blacklisted,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             send_bot_settings,
             filters=command(BotCommands.BotSetCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             broadcast,
             filters=command(BotCommands.BroadcastCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         CallbackQueryHandler(
             edit_bot_settings, filters=regex("^botset") & CustomFilters.sudo
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             cancel,
             filters=regex(rf"^/{BotCommands.CancelTaskCommand[1]}?(?:_\w+).*$")
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             cancel_all_buttons,
             filters=command(BotCommands.CancelAllCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(cancel_all_update, filters=regex("^canall"))
-    )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(cancel_multi, filters=regex("^stopm"))
-    )
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(cancel_all_update, filters=regex("^canall")))
+    _add(CallbackQueryHandler(cancel_multi, filters=regex("^stopm")))
+    _add(
         MessageHandler(
             clone_node,
             filters=command(BotCommands.CloneCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             aioexecute,
             filters=command(BotCommands.AExecCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             execute,
             filters=command(BotCommands.ExecCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             clear,
             filters=command(BotCommands.ClearLocalsCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             select,
             filters=regex(rf"^/{BotCommands.SelectCommand[1]}?(?:_\w+).*$")
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(confirm_selection, filters=regex("^sel"))
-    )
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(confirm_selection, filters=regex("^sel")))
+    _add(
         MessageHandler(
             remove_from_queue,
             filters=command(BotCommands.ForceStartCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             count_node,
             filters=command(BotCommands.CountCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             delete_file,
             filters=command(BotCommands.DeleteCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             gdrive_search,
             filters=command(BotCommands.ListCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(select_type, filters=regex("^list_types"))
-    )
-    TgClient.bot.add_handler(CallbackQueryHandler(arg_usage, filters=regex("^help")))
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(select_type, filters=regex("^list_types")))
+    _add(CallbackQueryHandler(arg_usage, filters=regex("^help")))
+    _add(
         MessageHandler(
             mirror,
             filters=command(BotCommands.MirrorCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             qb_mirror,
             filters=command(BotCommands.QbMirrorCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             jd_mirror,
             filters=command(BotCommands.JdMirrorCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             nzb_mirror,
             filters=command(BotCommands.NzbMirrorCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             leech,
             filters=command(BotCommands.LeechCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             qb_leech,
             filters=command(BotCommands.QbLeechCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             jd_leech,
             filters=command(BotCommands.JdLeechCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             nzb_leech,
             filters=command(BotCommands.NzbLeechCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             uphoster,
             filters=command(BotCommands.UpHosterCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             get_rss_menu,
             filters=command(BotCommands.RssCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(CallbackQueryHandler(rss_listener, filters=regex("^rss")))
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(rss_listener, filters=regex("^rss")))
+    _add(
         MessageHandler(
             run_shell,
             filters=command(BotCommands.ShellCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         EditedMessageHandler(
             run_shell,
             filters=command(BotCommands.ShellCommand, case_sensitive=True)
             & CustomFilters.owner,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             start, filters=command(BotCommands.StartCommand, case_sensitive=True)
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             login, filters=command(BotCommands.LoginCommand, case_sensitive=True)
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             log,
             filters=command(BotCommands.LogCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             restart_bot,
             filters=command(BotCommands.RestartCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         CallbackQueryHandler(
             confirm_restart, filters=regex("^botrestart") & CustomFilters.sudo
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             restart_sessions,
             filters=command(BotCommands.RestartSessionsCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             imdb_search,
             filters=command(BotCommands.IMDBCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(imdb_callback, filters=regex("^imdb"))
-    )
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(imdb_callback, filters=regex("^imdb")))
+    _add(
         MessageHandler(
             ping,
             filters=command(BotCommands.PingCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             bot_help,
             filters=command(BotCommands.HelpCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             mediainfo,
             filters=command(BotCommands.MediaInfoCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             picture_add,
             filters=command(BotCommands.AddImageCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             pictures,
             filters=command(BotCommands.ImagesCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(pics_callback, filters=regex("^images"))
-    )
-
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(pics_callback, filters=regex("^images")))
+    _add(
         MessageHandler(
             bot_stats,
             filters=command(BotCommands.StatsCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             task_status,
             filters=command(BotCommands.StatusCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(status_pages, filters=regex("^status"))
-    )
-    TgClient.bot.add_handler(CallbackQueryHandler(stats_pages, filters=regex("^stats")))
-    TgClient.bot.add_handler(CallbackQueryHandler(log_cb, filters=regex("^log")))
-    TgClient.bot.add_handler(CallbackQueryHandler(start_cb, filters=regex("^start")))
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(status_pages, filters=regex("^status")))
+    _add(CallbackQueryHandler(stats_pages, filters=regex("^stats")))
+    _add(CallbackQueryHandler(log_cb, filters=regex("^log")))
+    _add(CallbackQueryHandler(start_cb, filters=regex("^start")))
+    _add(
         MessageHandler(
             torrent_search,
             filters=command(BotCommands.SearchCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(torrent_search_update, filters=regex("^torser"))
-    )
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(torrent_search_update, filters=regex("^torser")))
+    _add(
         MessageHandler(
             get_users_settings,
             filters=command(BotCommands.UsersCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             send_user_settings,
             filters=command(BotCommands.UserSetCommand, case_sensitive=True)
             & CustomFilters.authorized_uset,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(edit_user_settings, filters=regex("^userset"))
-    )
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(edit_user_settings, filters=regex("^userset")))
+    _add(
         MessageHandler(
             ytdl,
             filters=command(BotCommands.YtdlCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             ytdl_leech,
             filters=command(BotCommands.YtdlLeechCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             hydra_search,
             filters=command(BotCommands.NzbSearchCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             gen_pyro_string,
             filters=command(BotCommands.GenPyroSessCommand, case_sensitive=True)
             & CustomFilters.sudo,
         )
     )
-    TgClient.bot.add_handler(
+    _add(
         MessageHandler(
             change_category,
             filters=command(BotCommands.CategorySelectCommand) & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(confirm_category, filters=regex("^scat"))
-    )
-    TgClient.bot.add_handler(
+    _add(CallbackQueryHandler(confirm_category, filters=regex("^scat")))
+    _add(
         MessageHandler(
             drive_clean,
             filters=command(BotCommands.GDCleanCommand, case_sensitive=True)
             & CustomFilters.authorized,
         )
     )
-    TgClient.bot.add_handler(
-        CallbackQueryHandler(confirm_drive_clean_cb, filters=regex("^gdccat"))
-    )
+    _add(CallbackQueryHandler(confirm_drive_clean_cb, filters=regex("^gdccat")))
     if Config.SET_COMMANDS:
         global BOT_COMMANDS
 
